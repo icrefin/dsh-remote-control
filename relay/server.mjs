@@ -747,6 +747,34 @@ function isAuthorised(request) {
 const SCOPE = '/s/'
 
 /**
+ * Static shell branding a browser may request without its pairing cookie.
+ *
+ * The manifest is the one that matters. A `<link rel="manifest">` fetch is not
+ * guaranteed to carry credentials, and a browser handed the pairing shell in its
+ * place parses HTML as a manifest, logs a syntax error and drops it — so
+ * `Add to Home screen` loses the name, the scope and the standalone display the
+ * shell advertises. These paths are the app's own branding, not session data:
+ * served without a cookie they reveal nothing the pairing page does not.
+ */
+const PUBLIC_ASSETS = new Set([
+  '/manifest.webmanifest',
+  '/favicon.ico',
+  '/favicon.svg',
+  '/favicon-dark.svg',
+  '/apple-touch-icon.png',
+])
+
+/**
+ * Whether this request is one of the shell's own branding files.
+ * @param {import('node:http').IncomingMessage} request - the request.
+ * @param {string} path - path below the session scope.
+ * @returns {boolean} true when the pairing cookie is not required.
+ */
+function isPublicAsset(request, path) {
+  return request.method === 'GET' && PUBLIC_ASSETS.has(path)
+}
+
+/**
  * Split a path into its session scope and the path beneath it.
  * @param {string} pathname - request path.
  * @returns {{sessionId: string, rest: string}|null} the scope, or null.
@@ -821,7 +849,9 @@ function routeFor(request, pathname) {
     return {
       sessionId: scoped.sessionId,
       rest: scoped.rest,
-      paired: token !== '',
+      // A manifest or icon is branding rather than session data, and the
+      // browser may ask for it with no cookie at all (see PUBLIC_ASSETS).
+      paired: token !== '' || isPublicAsset(request, scoped.rest),
     }
   }
   const fromReferer = scopeFromReferer(request)
@@ -832,7 +862,7 @@ function routeFor(request, pathname) {
     return {
       sessionId: fromReferer,
       rest: pathname,
-      paired: token !== '',
+      paired: token !== '' || isPublicAsset(request, pathname),
     }
   }
   const found = sessionForRequest(request)

@@ -353,6 +353,20 @@ try {
   check('a tunnelled GET is answered end to end', proxied.status === 200, proxied.status)
   check('the tunneled body survives the relay', (await proxied.text()) === 'served /hello?x=1')
 
+  // A `<link rel="manifest">` fetch is not guaranteed to carry credentials, and
+  // a browser handed the pairing shell instead parses HTML as a manifest, logs a
+  // syntax error and drops it — which costs `Add to Home screen` its name, its
+  // scope and its standalone display. Branding is not session data, so it is
+  // served on the session's name alone; every other path still needs the cookie.
+  const bareManifest = await fetch(`${ORIGIN}/s/${session.sessionId}/manifest.webmanifest`)
+  const bareManifestBody = await bareManifest.text()
+  check('a credential-less manifest fetch is tunnelled, not the shell',
+    bareManifest.status === 200 && bareManifestBody === 'served /manifest.webmanifest',
+    `${bareManifest.status} ${bareManifestBody.slice(0, 40)}`)
+  const barePage = await fetch(`${ORIGIN}/s/${session.sessionId}/`)
+  check('the public-asset allowance stops at the manifest',
+    /pair this browser/i.test(await barePage.text()), barePage.status)
+
   const unpaired = await fetch(`${ORIGIN}/hello`)
   const unpairedBody = await unpaired.text()
   check('a request without the cookie is not tunnelled',
